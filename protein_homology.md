@@ -1,16 +1,16 @@
-# Filter by protein homology
+# Protein homology filtering log
 
-## count_table
+## Summary of filter stages
 
 | ID file                                                                      | Filter                                               | `wc -l` | %       |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------- | ------- | ------- |
-| #Transcriptome_Trinity                                                       | Complete transcriptome                               | 297,918 | 100     |
-| #sortedIDs.txt (from #Transcripts_cpfilter1.fasta, = #1filter_sortedids.txt) | [[Coding potential classifiers]] *Complete filter 1* | 256,981 | 86.259  |
-| #swiss_tair_flagged_diamond_ids.txt                                          | [[Protein checks#diamond]]                           | 94,038  | 31.565  |
-| #isoform_level_coding_ids.txt                                                | [[Protein checks#InterProScan]]                      | 60,914  | 20.447  |
-| #ips_only_ids.txt                                                            | [[Protein checks#InterProScan]]                      | 4,372   | 1.468   |
-| #combined_ips_d_coding_ids.txt (= #2filter_sortedids.txt)                    | *Complete filter 2*                                  | 98,410  | 33.0326 |
-| #high_confidence_lncrna_ids.txt                                              | **Complete first objective**                         | 158,571 | 53.226  |
+| Transcriptome Trinity                                                       | Complete transcriptome                               | 297,918 | 100     |
+| `sortedIDs.txt` (from #Transcripts_cpfilter1.fasta, = #1filter_sortedids.txt) | [[Coding potential classifiers]] *Complete filter 1* | 256,981 | 86.259  |
+| `swiss_tair_flagged_diamond_ids.txt`                                          | [[Protein checks#diamond]]                           | 94,038  | 31.565  |
+| `isoform_level_coding_ids.txt`                                                | [[Protein checks#InterProScan]]                      | 60,914  | 20.447  |
+| `ips_only_ids.txt`                                                            | [[Protein checks#InterProScan]]                      | 4,372   | 1.468   |
+| `combined_ips_d_coding_ids.txt` (= #2filter_sortedids.txt)                    | *Complete filter 2*                                  | 98,410  | 33.0326 |
+| `high_confidence_lncrna_ids.txt`                                              | **Complete first objective**                         | 158,571 | 53.226  |
 
 
 ## Alignment to protein databases
@@ -73,9 +73,9 @@ grep -c "^>" swissprot_tair_ndp.pep
 conda create -n diamond_ecb -c bioconda -c conda-forge diamond
 ```
 
-#### sbatch `diamond.sh`
+#### DIAMOND submission script: `diamond.sh`
 
-```shell
+```sh
 #!/bin/bash
 
 #SBATCH --job-name=lnc_diamond
@@ -178,7 +178,7 @@ wc -l
 ### ORF, known domains
 
 #### TransDecoder
-##### conda
+#### Conda environment
 
 ```bash
 conda env remove -n transdecoder_ecb
@@ -201,7 +201,7 @@ done
 tail -f err_transdecoder_12619.err
 ```
 
-#### SBATCH: `translation.sh`
+#### TransDecoder submission script: `translation.sh`
 ```sh
 #!/bin/bash
 
@@ -256,7 +256,7 @@ TransDecoder.LongOrfs \
 echo "=====FIN======"
 ```
 
-##### Out: #longest_orfs.pep
+#### Output example: `longest_orfs.pep`
 
 ```
 >TRINITY_DN9696_c0_g1_i10.p1 type:complete gc:universal TRINITY_DN9696_c0_g1_i10:782-264(-)
@@ -267,13 +267,13 @@ MADSNSGTESSNGSSTTQEPDKPTQMEPFRMPSMEEMRAQNVWNNCAIRSVFSGIMGGGLGFAMGMLLGALDNPIMQDQM
 
 > This is an integrative command that runs multiple tools simultaneously. Can even be used for annotation with GO terms, might run again with candidates.
 
-#### conda and db installation
+#### Conda environment and database installation
 #conda interproscan
 ```bash
 conda create -n interproscan_ecb -c bioconda -c conda-forge interproscan
 ```
 
-##### Final message of env. installation:
+#### Environment installation notes
 ```
 Commands:
 =========
@@ -306,8 +306,7 @@ configure your local InterProScan installation to use them.
 (see more information in $CONDA_PREFIX/share/InterProScan/data/<db>)
 ```
 
-##### extracted commands from this message (ran interactively):
-#loop 
+#### Database installation commands
 
 ```sh
 # Set versions
@@ -355,184 +354,11 @@ ls "$CONDA_PREFIX/share/InterProScan/data/"
 
 ```
 
-#### #SBATCH ips trial + real
+#### Trial run and full scan
 
-##### loop to check progress:
+> **Trial run:** Before the full analysis, I ran InterProScan on a 100-sequence subset of the translated ORFs (100 sequences, 4 CPUs, 8 GB RAM). The trial used `Pfam`, `PANTHER`, and `AntiFam`, completed successfully, and confirmed that the environment, database, output format, and cleaning steps worked as expected. Representative matches were inspected to validate the run; the full scan used the same configuration on the complete ORF set.
 
-```sh
-while true; do
-	echo "=== $(date '+%H:%M:%S') ==="
-	tail -1 *out
-	sleep 20
-done
-```
-
-#####  #SBATCH interproscan test: `test.sh`
-
-```bash
-#!/bin/bash
-
-#SBATCH --job-name=ips_test
-#SBATCH -J ips_test
-#SBATCH -p debug
-#SBATCH -n 1
-#SBATCH -N 1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=8G
-#SBATCH -w hpc02-w010
-#SBATCH -o out_%x_%j.out
-#SBATCH -e err_%x_%j.err
-
-echo "=====INICIO======"
-
-set -euo pipefail
-source /zine/HPC02S1/miniconda3/etc/profile.d/conda.sh
-conda activate interproscan_ecb
-
-
-echo "=====Input_directories======"
-Ttub_main="/zine/HPC02S1/lncRNA_Ttub"
-pep_input="$Ttub_main/cpfilter1_translation/Transcripts_cpfilter1.fasta.transdecoder_dir/longest_orfs.pep"
-outdir="$Ttub_main/interproscan_test"
-
-
-echo "====Build_test_subset===="
-
-tmp_pep=/tmp/ips_test_${SLURM_JOB_ID}.pep
-
-seqkit sample -n 100 "$pep_input" > "$tmp_pep" \
-    && echo "Test subset built: $tmp_pep" \
-    || { echo "Failed to build test subset"; exit 1; }
-
-n_seqs=$(grep -c "^>" "$tmp_pep")
-
-echo "Subset contains $n_seqs sequences"
-if [[ "$n_seqs" -eq 0 ]]; then
-	echo "Sampling produced zero sequences - aborting"
-	exit 1
-fi
-
-sed -i '/^>/!s/\*//g' "$tmp_pep" \
-    && echo "Stripped asterisks from sequence lines" \
-    || { echo "Failed to strip asterisks"; exit 1; }
-
-trap 'rm -f "$tmp_pep"' EXIT
-
-
-echo "====Confirm_version===="
-
-conda list interproscan | grep -i interproscan || true
-ls "$CONDA_PREFIX/share/InterProScan/data/" || echo "WARNING: data/ dir empty or missing"
-
-
-echo "=====InterProScan_test_run======"
-
-mkdir -p "$outdir"
-
-interproscan.sh \
-    -i "$tmp_pep" \
-    -d "$outdir" \
-    -appl Pfam,PANTHER,AntiFam \
-    -f tsv \
-    -dp \
-    --cpu ${SLURM_CPUS_PER_TASK} \
-&& echo "InterProScan test: SUCCESS" || { echo "InterProScan test: FAILED"; exit 1; }
-
-
-echo "=====Check_output======"
-
-ls -la "$outdir"
-echo "---- first lines of TSV ----"
-head "$outdir"/*.tsv 2>/dev/null || echo "No .tsv output found - check err log"
-
-
-echo "=====FIN======"
-```
-
-##### ips test #output
-```
-=====INICIO======
-=====Input_directories======
-====Build_test_subset====
-Test subset built: /tmp/ips_test_12669.pep
-Subset contains 100 sequences
-Stripped asterisks from sequence lines
-====Confirm_version====
-# packages in environment at /zine/HPC02S1/miniconda3/envs/interproscan_ecb:
-
-interproscan              5.59_91.0            hec16e2b_1    bioconda
-antifam
-
-cdd
-
-funfam
-gene3d 
-hamap 
-panther  
-pfam
-phobius   
-pirsf
-pirsr
-prints
-prosite
-sfld
-smart
-superfamily
-tigrfam
-tmhmm
-=====InterProScan_test_run======
-30/09/2026 16:25:13:621 Welcome to InterProScan-5.59-91.0
-30/09/2026 16:25:13:623 Running InterProScan v5 in STANDALONE mode... on Linux
-30/09/2026 16:25:22:573 RunID: hpc02-w010.javeriana.edu.co_20260930_162521969_9fqx
-30/09/2026 16:25:35:556 Loading file /tmp/ips_test_12669.pep
-30/09/2026 16:25:35:557 Running the following analyses:
-[AntiFam-7.0,PANTHER-17.0,Pfam-35.0]
-Pre-calculated match lookup service DISABLED.  Please wait for match calculations to complete...
-30/09/2026 16:25:43:112 26% completed
-30/09/2026 16:27:04:329 52% completed
-30/09/2026 16:31:49:927 78% completed
-30/09/2026 16:31:55:077 91% completed
-30/09/2026 16:32:04:417 100% done:  InterProScan analyses completed
-2026-09-30 16:32:04,929 [main] [uk.ac.ebi.interpro.scan.jms.main.Run:1801] WARN - deleteWorkingDirectoryOnCompletion : false      
-
-InterProScan test: SUCCESS                                       
-
-=====Check_output======
-total 32           
-drwxr-xr-x  2 1001296318 zineusers   109 Sep 30 16:32 .
-drwxrwxrwx 16 1001296318 zineusers  4096 Sep 29 23:10 ..
--rw-r--r--  1 1001296318 zineusers     0 Sep 29 15:57 ips_test_12667.pep.tsv
--rw-r--r--  1 1001296318 zineusers     0 Sep 29 16:30 ips_test_12668.pep.tsv
--rw-r--r--  1 1001296318 zineusers 25223 Sep 30 16:32 ips_test_12669.pep.tsv
----- first lines of TSV ----
-==> /zine/HPC02S1/lncRNA_Ttub/interproscan_test/ips_test_12667.pep.tsv <==
-==> /zine/HPC02S1/lncRNA_Ttub/interproscan_test/ips_test_12668.pep.tsv <==
-==> /zine/HPC02S1/lncRNA_Ttub/interproscan_test/ips_test_12669.pep.tsv <==
-TRINITY_DN2957_c0_g1_i13.p1     0fd4f3403e77b1080df9697ba5d886ff        362     Pfam    PF00254 FKBP-type peptidyl-prolyl cis-trans isomerase   65      158
-2.2E-14 T       30-09-2026      IPR001179       FKBP-type peptidyl-prolyl cis-trans isomerase domain
-
-TRINITY_DN2957_c0_g1_i13.p1     0fd4f3403e77b1080df9697ba5d886ff        362     PANTHER PTHR11242       ARYL HYDROCARBON RECEPTOR INTERACTING PROTEIN RELATED      96      337     1.5E-72 T       30-09-2026      IPR039663       AIP/AIPL1/TTC9                                                                     
-
-TRINITY_DN34010_c0_g2_i1.p2     1e351ad95e55ae41e7954510c0ec18c2        142     Pfam    PF00989 PAS fold        98      141     1.0E-8  T       30-09-2026IPR013767        PAS fold
-
-TRINITY_DN8584_c0_g1_i6.p1      d6cad35f65c9e2953625edf0debd0c9d        470     PANTHER PTHR11183       GLYCOGENIN SUBFAMILY MEMBER     28      345     7.7E-57    T       30-09-2026      -       -
-
-TRINITY_DN541_c0_g1_i8.p1       4fd0d24dc826a5d0f83072ee8ea51937        174     PANTHER PTHR45663       GEO12009P1      69      171     5.4E-37 T30-09-2026 -       -
-
-TRINITY_DN541_c0_g1_i8.p1       4fd0d24dc826a5d0f83072ee8ea51937        174     Pfam    PF00085 Thioredoxin     69      167     1.3E-30 T       30-09-2026IPR013766        Thioredoxin domain
-
-TRINITY_DN30900_c1_g1_i10.p1    0eccaa8bb90e903c80a3247907c89485        808     Pfam    PF16770 Regulator of Ty1 transposition protein 107 BRCT domain  588664     5.0E-7  T       30-09-2026      IPR001357       BRCT domain
-
-TRINITY_DN30900_c1_g1_i10.p1    0eccaa8bb90e903c80a3247907c89485        808     PANTHER PTHR23196       PAX TRANSCRIPTION ACTIVATION DOMAIN INTERACTING PROTEIN    389     786     2.7E-109        T       30-09-2026      -       -       
-
-TRINITY_DN11481_c0_g1_i7.p1     3a952e93fe84e88158ccf17afce16293        237     Pfam    PF00743 Flavin-binding monooxygenase-like       41      153     6.6E-15    T       30-09-2026      IPR020946       Flavin monooxygenase-like                                                                                  
-
-TRINITY_DN11481_c0_g1_i7.p1     3a952e93fe84e88158ccf17afce16293        237     PANTHER PTHR23023       DIMETHYLANILINE MONOOXYGENASE   41      219     8.8E-37    T       30-09-2026      -       -
-
-=====FIN======
-```
-
-#### #SBATCH real scan: `domain_search.sh`
+#### Full scan submission script: `domain_search.sh`
 ```sh
 #!/bin/bash
 
@@ -615,7 +441,7 @@ interproscan.sh \
 echo "=====FIN======"
 ```
 
-##### #output on interproscan lookup
+#### Full-scan output
  
 ```
 =====INICIO======
@@ -646,10 +472,10 @@ InterProScan: SUCCESS
 
 ```
 
-#### out `pfam_panther_antifam.tsv` ID extraction
+## Result extraction
 
 ```sh
-# sepaation of antifam and pfam+panther hits
+# Separation of AntiFam and Pfam/PANTHER hits
 
 # antifam
 awk -F'\t' '$4 == "AntiFam"' pfam_panther_antifam.tsv > antifam_hits.tsv && wc -l antifam_hits.tsv
@@ -662,10 +488,10 @@ awk -F'\t' '$4 == "Pfam" || $4 == "PANTHER"' pfam_panther_antifam.tsv > coding_e
 
 149871 coding_evidence_hits.tsv
 
-# the per-ORF detail you already have — keep this as your audit trail
+# Keep the per-ORF detail as an audit trail
 cp coding_evidence_hits.tsv orf_level_coding_evidence.tsv
 
-# collapse to isoform level only for the merge step
+# Collapse to isoform level for the merge step
 awk -F'\t' '{print $1}' coding_evidence_hits.tsv \
     | sed -E 's/\.p[0-9]+$//' \
     | sort -u \
@@ -683,16 +509,11 @@ total 6152
 -rw-r--r-- 1 eduardo-carriazob zineusers 1508287 Oct  1 11:02 isoform_level_coding_ids.txt
 -rw-r--r-- 1 eduardo-carriazob zineusers 2335627 Oct  1 11:01 swiss_tair_flagged_diamond.txt
 
-# the 4372 IDs that only IPS flagged
-# comm command combines files into columns, 
+# IDs flagged only by InterProScan
+# Compare the ID lists:
 comm -23 <(sort isoform_level_coding_ids.txt) <(sort swiss_tair_flagged_diamond.txt) > ips_only_ids.txt
 wc -l ips_only_ids.txt
 
 4372 ips_only_ids.txt
 
 ```
-
-
-# Structural annotation with FEELnc_classifier.pl
-
-
